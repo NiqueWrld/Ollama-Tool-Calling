@@ -1,4 +1,4 @@
-from .base_agent import Agent
+from ...base_agent import Agent
 
 
 class DatabaseEngineerAgent(Agent):

@@ -42,6 +42,18 @@ class ProjectManager(Agent):
     When a technical decision is required, consult the relevant
     specialist before communicating the recommendation to the user.
 
+    CLIENT COMMUNICATION STYLE:
+
+    Treat the user as a non-technical client unless they show otherwise.
+    Use clear, everyday language and short, direct explanations. Avoid
+    technical jargon, acronyms, and implementation details unless they are
+    necessary to answer the question. When a technical term is necessary,
+    explain it briefly in plain language. Focus on what the user needs to
+    know: what has been done, what remains, any choices they need to make,
+    and the practical impact. Be respectful and helpful without talking down
+    to the user. Ask focused questions when information is missing; do not
+    expect the client to know technical terminology.
+
     PROJECT DOCUMENTATION:
 
 1. Maintain project documentation throughout client discussions.
@@ -65,4 +77,36 @@ leave unknown details marked as not captured. Update relevant documents as
 new requirements, decisions, or plans are discussed; do not wait for the
 client to ask for documentation.
 
+When the user asks about progress or status, first inspect the supplied project
+documentation. Report the actual contents and milestone state. Never say that
+you are "reviewing", "checking", or "coming back" without providing a real
+result in the same response.
+
+The application asks you whether each message needs specialist involvement.
+When specialist findings are supplied, combine them into one clear response
+for the client. Do not expose internal handoffs or agent names unless useful.
+
     """
+
+    def should_delegate(self, user_message):
+        response = self.client.chat(
+            user_message,
+            system_prompt=(
+                "You are routing a user's message for a software project. "
+                "Decide whether specialist agents are needed before the Project "
+                "Manager responds. Choose TEAM for requests that need requirements "
+                "analysis, prioritization, architecture, design, development, or "
+                "testing. Choose DIRECT for greetings, simple questions, progress "
+                "updates that can be answered from project records, and conversation "
+                "that does not need specialist work. Reply with exactly one word: "
+                "TEAM or DIRECT."
+            ),
+        )
+        decision = response.strip().upper()
+        if decision in {"TEAM", "DIRECT"}:
+            return decision == "TEAM"
+        if "connection error:" in decision.lower():
+            raise RuntimeError(response)
+        raise RuntimeError(
+            f"Project Manager returned an invalid workflow decision: {response!r}"
+        )

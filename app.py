@@ -2,89 +2,60 @@
 import json
 from pathlib import Path
 from Core.AIEngine import AIEngine
-from Agents.Management.ProjectManager import ProjectManager
 
 ai = AIEngine()
 
+print(ai.get_configuration())
+
 PROJECTS_DIR = Path(__file__).resolve().parent / "Projects"
 MAX_TOOL_ROUNDS = 8
-DOCUMENTATION_TOOLS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "read_document",
-            "description": "Read an existing project document before updating it.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "filename": {
-                        "type": "string",
-                        "enum": list(DOCUMENT_TEMPLATES),
-                    }
-                },
-                "required": ["filename"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "create_document",
-            "description": "Create or replace a project document with its updated content.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "filename": {
-                        "type": "string",
-                        "enum": list(DOCUMENT_TEMPLATES),
-                    },
-                    "content": {"type": "string"},
-                },
-                "required": ["filename", "content"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "update_document",
-            "description": "Update an existing project document with its new content.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "filename": {
-                        "type": "string",
-                        "enum": list(DOCUMENT_TEMPLATES),
-                    },
-                    "content": {"type": "string"},
-                },
-                "required": ["filename", "content"],
-            },
-        },
-    },
-]
+DOCUMENTATION_TOOLS = ai.get_agent_tools("documentation")
 
 def select_project():
-    if not PROJECTS_DIR.is_dir():
-        print(f"No project folders found in: {PROJECTS_DIR}")
-        return None
+    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
     projects = sorted(
         (path for path in PROJECTS_DIR.iterdir() if path.is_dir()),
         key=lambda path: path.name.casefold(),
     )
-    if not projects:
-        print(f"No project folders found in: {PROJECTS_DIR}")
-        return None
 
     print("\nAvailable projects:")
     for index, project in enumerate(projects, start=1):
         print(f"{index}. {project.name}")
+    print("0. Create a new project")
 
     while True:
         selection = input("\nWhich project would you like to discuss? ").strip()
         if selection.lower() in {"exit", "quit"}:
             return None
+
+        if selection.lower() in {"0", "create", "new"}:
+            project_name = input("Enter the new project name: ").strip()
+            if project_name.lower() in {"exit", "quit"}:
+                return None
+
+            invalid_chars = set('<>:"/\\|?*')
+            if (
+                not project_name
+                or project_name in {".", ".."}
+                or any(char in invalid_chars or ord(char) < 32 for char in project_name)
+            ):
+                print("Please enter a valid project folder name.")
+                continue
+
+            new_project = PROJECTS_DIR / project_name
+            if new_project.exists():
+                print("That project folder already exists. Please choose another name.")
+                continue
+
+            try:
+                new_project.mkdir()
+            except OSError as error:
+                print(f"Could not create project: {error}")
+                continue
+
+            print(f"Created project: {new_project.name}")
+            return new_project
 
         if selection.isdigit():
             index = int(selection)
@@ -200,10 +171,9 @@ def stream_project_manager_response(client, messages, documentation_tools):
 
 def main():
 
-    # Initialise Ollama
-    client = OllamaClient(
-        model="qwen3:4b"
-    )
+    # Initialise Project Manager through the AI engine
+    project_manager = ai.get_agent("project_manager")
+    client = project_manager.client
 
     # Check Ollama connection
     if not client.is_connected():
@@ -214,13 +184,11 @@ def main():
     if selected_project is None:
         return
 
-    documentation_tools = DocumentationTools(selected_project)
+    documentation_agent = ai.get_agent("documentation", selected_project)
+    documentation_tools = documentation_agent.tools
     created_documents = documentation_tools.ensure_documents()
     if created_documents:
         print("\nCreated project documents: " + ", ".join(created_documents))
-
-    # Initialise Project Manager
-    project_manager = ProjectManager(client)
 
     print("=" * 50)
     print("       AI SOFTWARE DEVELOPMENT ORGANISATION")
@@ -260,7 +228,32 @@ def main():
                 "content": user_input
             })
 
-            _, error = stream_project_manager_response(
+            try:
+                workflow_context = ai.prepare_team_context(
+                    user_input,
+                    selected_project,
+                )
+            except (RuntimeError, ValueError) as error:
+                print(f"\nWorkflow error: {error}")
+                del messages[message_count:]
+                continue
+
+            status_context = documentation_agent.project_status_context()
+            messages.append({
+                "role": "system",
+                "content": (
+                    "DOCUMENTATION STATUS SNAPSHOT:\n"
+                    f"{status_context}\n\n"
+                    "Use this snapshot as the factual source for progress and status."
+                )
+            })
+            if workflow_context:
+                messages.append({
+                    "role": "system",
+                    "content": workflow_context,
+                })
+
+            assistant_response, error = stream_project_manager_response(
                 client,
                 messages,
                 documentation_tools,
@@ -269,6 +262,12 @@ def main():
                 print(f"\nError: {error}")
                 del messages[message_count:]
                 continue
+
+            minutes_result = documentation_agent.record_meeting_minutes(
+                user_input,
+                assistant_response,
+            )
+            print(f"\n[Documentation] {minutes_result}")
 
         except KeyboardInterrupt:
             print("\n\nExiting...")

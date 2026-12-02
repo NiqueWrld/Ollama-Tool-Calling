@@ -1,4 +1,4 @@
-from .base_agent import Agent
+from Agents.base_agent import Agent
 
 
 class ScrumMasterAgent(Agent):

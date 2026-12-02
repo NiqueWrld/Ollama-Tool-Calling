@@ -1,4 +1,5 @@
 
+from datetime import datetime
 from pathlib import Path
 
 
@@ -45,8 +46,10 @@ Not captured yet.
 | Date | Decision | Rationale |
 | --- | --- | --- |
 """,
-}
+    "MEETING_MINUTES.md": """# Meeting Minutes
 
+""",
+}
 
 class DocumentationTools:
 
@@ -87,3 +90,25 @@ class DocumentationTools:
 
     def update_document(self, filename, content):
         return self.create_document(filename, content)
+
+    def record_meeting_minutes(self, user_message, project_manager_response):
+        path = self._document_path("MEETING_MINUTES.md")
+        if not path.exists():
+            path.write_text(
+                DOCUMENT_TEMPLATES["MEETING_MINUTES.md"],
+                encoding="utf-8",
+            )
+
+        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        entry = (
+            f"\n## {timestamp}\n\n"
+            "### User\n\n"
+            f"{user_message.strip()}\n\n"
+            "### Project Manager\n\n"
+            f"{project_manager_response.strip()}\n"
+        )
+
+        with path.open("a", encoding="utf-8") as minutes:
+            minutes.write(entry)
+
+        return "Meeting minutes updated: MEETING_MINUTES.md"
