@@ -77,6 +77,34 @@ class OllamaClient:
         except (HTTPError, URLError, json.JSONDecodeError, KeyError, TimeoutError) as e:
             return {"error": f"Ollama connection error: {str(e)}"}
 
+    def chat_with_messages_stream(self, messages, tools=None):
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "stream": True,
+        }
+        if tools:
+            payload["tools"] = tools
+
+        request = Request(
+            "http://localhost:11434/api/chat",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+
+        try:
+            with urlopen(request, timeout=120) as response:
+                for line in response:
+                    if not line.strip():
+                        continue
+                    chunk = json.loads(line.decode("utf-8"))
+                    yield chunk
+                    if chunk.get("done"):
+                        break
+        except (HTTPError, URLError, json.JSONDecodeError, TimeoutError) as e:
+            yield {"error": f"Ollama connection error: {str(e)}"}
+
     def generate(self, prompt):
 
         try:
