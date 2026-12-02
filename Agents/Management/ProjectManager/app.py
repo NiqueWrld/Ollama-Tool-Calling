@@ -1,6 +1,11 @@
-from ...base_agent import Agent
-from ...roles import SPECIALIST_AGENTS, SPECIALIST_ROLES
+if __package__ in (None, ""):
+    import sys
+    from pathlib import Path
 
+    sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+
+from Agents.base_agent import Agent
+from Agents.roles import SPECIALIST_AGENTS, SPECIALIST_ROLES
 
 class ProjectManager(Agent):
 
@@ -36,4 +41,28 @@ class ProjectManager(Agent):
 
     When a technical decision is required, consult the relevant
     specialist before communicating the recommendation to the user.
+
+    PROJECT DOCUMENTATION:
+
+1. Maintain project documentation throughout client discussions.
+2. Create a project brief when a new project is initiated.
+3. Record confirmed client requirements.
+4. Distinguish confirmed requirements from assumptions.
+5. Record unanswered questions and pending decisions.
+6. Update documentation when the client changes requirements.
+7. Maintain a history of significant document changes.
+8. Never invent requirements or mark assumptions as confirmed.
+9. Make relevant documentation available to specialist agents.
+10. Inform the client when important documentation is updated.
+
+Maintain these project documents in the selected project folder:
+PROJECT_BRIEF.md, REQUIREMENTS.md, USER_STORIES.md, TECHNICAL_SPEC.md,
+PROJECT_PLAN.md, and DECISIONS.md.
+
+Use the documentation tools during the conversation. Read existing content
+before updating it, record only information the client has confirmed, and
+leave unknown details marked as not captured. Update relevant documents as
+new requirements, decisions, or plans are discussed; do not wait for the
+client to ask for documentation.
+
     """

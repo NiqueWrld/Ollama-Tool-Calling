@@ -10,7 +10,7 @@ from .frontend_developer_agent import FrontendDeveloperAgent
 from .maintenance_agent import MaintenanceAgent
 from .mobile_developer_agent import MobileDeveloperAgent
 from .product_owner_agent import ProductOwnerAgent
-from .project_manager import ProjectManager
+from .Management.ProjectManager import ProjectManager
 from .qa_engineer_agent import QAEngineerAgent
 from .research_agent import ResearchAgent
 from .roles import AGENT_ROLES, SPECIALIST_ROLES, AgentRole
