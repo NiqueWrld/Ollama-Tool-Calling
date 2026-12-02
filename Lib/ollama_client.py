@@ -1,11 +1,41 @@
 
-import ollama
+import json
+import subprocess
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 
 
 class OllamaClient:
 
     def __init__(self, model="qwen2.5-coder:latest"):
         self.model = model
+
+    def _post(self, endpoint, payload):
+        request = Request(
+            f"http://localhost:11434/api/{endpoint}",
+            data=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+
+        with urlopen(request, timeout=120) as response:
+            return json.loads(response.read().decode("utf-8"))
+
+    @staticmethod
+    def list_models():
+        result = subprocess.run(
+            ["ollama", "list"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+
+        models = []
+        for line in result.stdout.strip().splitlines()[1:]:
+            name = line.split()[0].strip() if line.strip() else ""
+            if name:
+                models.append(name)
+        return models
 
     def chat(self, message, system_prompt=None):
 
@@ -23,34 +53,49 @@ class OllamaClient:
         })
 
         try:
-            response = ollama.chat(
-                model=self.model,
-                messages=messages
-            )
-
+            response = self._post("chat", {
+                "model": self.model,
+                "messages": messages,
+                "stream": False,
+            })
             return response["message"]["content"]
 
-        except Exception as e:
+        except (HTTPError, URLError, json.JSONDecodeError, KeyError, TimeoutError) as e:
             return f"Ollama connection error: {str(e)}"
+
+    def chat_with_messages(self, messages, tools=None):
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+        }
+        if tools:
+            payload["tools"] = tools
+
+        try:
+            return self._post("chat", payload)
+        except (HTTPError, URLError, json.JSONDecodeError, KeyError, TimeoutError) as e:
+            return {"error": f"Ollama connection error: {str(e)}"}
 
     def generate(self, prompt):
 
         try:
-            response = ollama.generate(
-                model=self.model,
-                prompt=prompt
-            )
-
+            response = self._post("generate", {
+                "model": self.model,
+                "prompt": prompt,
+                "stream": False,
+            })
             return response["response"]
 
-        except Exception as e:
+        except (HTTPError, URLError, json.JSONDecodeError, KeyError, TimeoutError) as e:
             return f"Ollama error: {str(e)}"
 
     def is_connected(self):
 
         try:
-            ollama.list()
+            with urlopen("http://localhost:11434/api/tags", timeout=5):
+                pass
             return True
 
-        except Exception:
+        except (HTTPError, URLError, TimeoutError):
             return False
