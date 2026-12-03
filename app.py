@@ -1,16 +1,72 @@
 
 import json
+from datetime import datetime
+from flask import Flask, jsonify, render_template, request
 from pathlib import Path
 from Core.AIEngine import AIEngine
+from Agents.Development.tools import bootstrap_project, run_project_tests, setup_project_environment
 
+app = Flask(__name__)
 ai = AIEngine()
 
-print(ai.get_configuration())
-
 PROJECTS_DIR = Path(__file__).resolve().parent / "Projects"
+CONVERSATION_FILE = Path(__file__).resolve().parent / "conversation.json"
 MAX_TOOL_ROUNDS = 8
 DOCUMENTATION_TOOLS = ai.get_agent_tools("documentation")
 
+
+def save_conversation(project_name, user_message, assistant_response, messages):
+    """Save a readable, cumulative conversation log at the application root."""
+    conversations = []
+    if CONVERSATION_FILE.exists():
+        try:
+            stored = json.loads(CONVERSATION_FILE.read_text(encoding="utf-8"))
+            if isinstance(stored, list):
+                conversations = stored
+        except (OSError, json.JSONDecodeError):
+            conversations = []
+
+    conversations.append({
+        "timestamp": datetime.now().astimezone().isoformat(),
+        "project": project_name,
+        "user": user_message,
+        "project_manager": assistant_response,
+        "messages": messages,
+        "agent_activity": [],
+    })
+    CONVERSATION_FILE.write_text(
+        json.dumps(conversations, indent=2, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    return len(conversations) - 1
+
+
+def update_conversation(index, assistant_response, messages):
+    if not CONVERSATION_FILE.exists():
+        return
+    try:
+        conversations = json.loads(CONVERSATION_FILE.read_text(encoding="utf-8"))
+        conversations[index]["project_manager"] = assistant_response
+        conversations[index]["messages"] = messages
+        CONVERSATION_FILE.write_text(json.dumps(conversations, indent=2, ensure_ascii=False), encoding="utf-8")
+    except (OSError, ValueError, IndexError, KeyError):
+        return
+
+
+def record_agent_activity(index, agent_name, status, detail=""):
+    if not CONVERSATION_FILE.exists():
+        return
+    try:
+        conversations = json.loads(CONVERSATION_FILE.read_text(encoding="utf-8"))
+        conversations[index].setdefault("agent_activity", []).append({
+            "timestamp": datetime.now().astimezone().isoformat(),
+            "agent": agent_name,
+            "status": status,
+            "detail": detail,
+        })
+        CONVERSATION_FILE.write_text(json.dumps(conversations, indent=2, ensure_ascii=False), encoding="utf-8")
+    except (OSError, ValueError, IndexError, KeyError):
+        return
 def select_project():
     PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -95,6 +151,124 @@ def execute_documentation_tool(documentation_tools, name, arguments):
         return f"Error: {error}"
 
     return f"Error: unknown documentation tool: {name}"
+
+
+def project_response(messages, project_path):
+    project_manager = ai.get_agent("project_manager")
+    documentation_agent = ai.get_agent("documentation", project_path)
+    for _ in range(MAX_TOOL_ROUNDS):
+        assistant_message = {"role": "assistant", "content": ""}
+        for chunk in project_manager.client.chat_with_messages_stream(messages, DOCUMENTATION_TOOLS):
+            if "error" in chunk:
+                return None, chunk["error"]
+            streamed = chunk.get("message", {})
+            assistant_message["content"] += streamed.get("content") or ""
+            if streamed.get("tool_calls"):
+                assistant_message.setdefault("tool_calls", []).extend(streamed["tool_calls"])
+        messages.append(assistant_message)
+        if not assistant_message.get("tool_calls"):
+            return assistant_message["content"], None
+        for call in assistant_message["tool_calls"]:
+            function = call.get("function", {})
+            callback = getattr(ai, "activity_callback", None)
+            if callback:
+                callback(f"Documentation tool: {function.get('name', '')}", "started", "Project documentation tool invoked.")
+            arguments = function.get("arguments", {})
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except json.JSONDecodeError as error:
+                    result = f"Error: invalid arguments: {error}"
+                else:
+                    result = execute_documentation_tool(documentation_agent.tools, function.get("name", ""), arguments)
+            else:
+                result = execute_documentation_tool(documentation_agent.tools, function.get("name", ""), arguments)
+            messages.append({"role": "tool", "tool_name": function.get("name", ""), "content": result})
+            if callback:
+                callback(f"Documentation tool: {function.get('name', '')}", "completed", result[:300])
+    return None, f"Exceeded {MAX_TOOL_ROUNDS} documentation tool rounds."
+
+
+@app.get("/")
+def index():
+    PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+    projects = sorted((p.name for p in PROJECTS_DIR.iterdir() if p.is_dir()), key=str.casefold)
+    team_agents = [
+        "Requirements Agent / Business Analyst", "Product Owner", "System Architect",
+        "Frontend Developer", "Backend Developer", "Database Engineer", "QA Engineer",
+    ]
+    return render_template("index.html", projects=projects, configuration=ai.get_configuration(), team_agents=team_agents)
+
+
+@app.post("/api/projects")
+def create_project():
+    data = request.get_json(silent=True) or {}
+    name = (data.get("name") or "").strip()
+    if not name or name in {".", ".."} or any(c in '<>:"/\\|?*' or ord(c) < 32 for c in name):
+        return jsonify(error="Invalid project name."), 400
+    project = PROJECTS_DIR / name
+    try:
+        project.mkdir(parents=True)
+    except FileExistsError:
+        return jsonify(error="That project already exists."), 409
+    return jsonify(name=name), 201
+
+
+@app.post("/api/chat")
+def chat():
+    data = request.get_json(silent=True) or {}
+    name, user_message = (data.get("project") or "").strip(), (data.get("message") or "").strip()
+    if not name or not user_message:
+        return jsonify(error="A project and message are required."), 400
+    project = (PROJECTS_DIR / name).resolve()
+    if project.parent != PROJECTS_DIR.resolve():
+        return jsonify(error="Invalid project."), 400
+    project.mkdir(parents=True, exist_ok=True)
+    project_manager = ai.get_agent("project_manager")
+    documentation = ai.get_agent("documentation", project)
+    documentation.tools.ensure_documents()
+    starter_result = None
+    setup_result = None
+    test_result = None
+    if any(word in user_message.lower() for word in ("start", "build", "implement", "create")):
+        project_context = user_message + " " + documentation.tools.read_document("PROJECT_BRIEF.md")
+        starter_result = bootstrap_project(project, project_context)
+        setup_result = setup_project_environment(project)
+        test_result = run_project_tests(project)
+    messages = data.get("messages") or [{"role": "system", "content": f"{project_manager.system_instruction()}\n\nSelected project: {name}."}]
+    messages.append({"role": "user", "content": user_message})
+    conversation_index = save_conversation(name, user_message, None, messages)
+    ai.activity_callback = lambda agent, status, detail="": record_agent_activity(
+        conversation_index, agent, status, detail
+    )
+    context = ai.prepare_team_context(user_message, project)
+    if context:
+        messages.append({"role": "system", "content": context})
+    response, error = project_response(messages, project)
+    if error:
+        return jsonify(error=error), 502
+        if starter_result:
+            response = f"{response}\n\nDevelopment update: {starter_result}"
+        if setup_result:
+            response = f"{response}\n\nEnvironment setup: {setup_result}"
+        if test_result:
+            response = f"{response}\n\nAutomatic test result:\n{test_result}"
+        documentation.record_meeting_minutes(user_message, response)
+    documentation.tools.update_progress(
+        user_message,
+        response,
+        planned_agents=[
+            "Requirements Agent / Business Analyst",
+            "Product Owner",
+            "System Architect",
+            "Frontend Developer",
+            "Backend Developer",
+            "Database Engineer",
+            "QA Engineer",
+        ],
+    )
+    update_conversation(conversation_index, response, messages)
+    return jsonify(response=response, messages=messages)
 
 
 def stream_project_manager_response(client, messages, documentation_tools):
@@ -267,6 +441,19 @@ def main():
                 user_input,
                 assistant_response,
             )
+            documentation_tools.update_progress(
+                user_input,
+                assistant_response,
+                planned_agents=[
+                    "Requirements Agent / Business Analyst",
+                    "Product Owner",
+                    "System Architect",
+                    "Frontend Developer",
+                    "Backend Developer",
+                    "Database Engineer",
+                    "QA Engineer",
+                ],
+            )
             print(f"\n[Documentation] {minutes_result}")
 
         except KeyboardInterrupt:
@@ -275,4 +462,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    app.run(debug=True, host="127.0.0.1", port=5000)

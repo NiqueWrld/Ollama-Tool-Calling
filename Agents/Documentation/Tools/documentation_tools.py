@@ -4,6 +4,14 @@ from pathlib import Path
 
 
 DOCUMENT_TEMPLATES = {
+    "PROGRESS.json": """{
+  \"status\": \"not_started\",
+  \"last_updated\": null,
+  \"latest_request\": null,
+  \"latest_response\": null,
+  \"history\": []
+}
+""",
     "PROJECT_BRIEF.md": """# Project Brief
 
 ## Overview
@@ -112,3 +120,33 @@ class DocumentationTools:
             minutes.write(entry)
 
         return "Meeting minutes updated: MEETING_MINUTES.md"
+
+    def update_progress(self, user_message, project_manager_response, status="in_progress", planned_agents=None):
+        """Maintain the machine-readable project progress record."""
+        import json
+        from datetime import timezone
+
+        path = self._document_path("PROGRESS.json")
+        self.ensure_documents()
+        try:
+            progress = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            progress = {"status": "not_started", "history": []}
+
+        timestamp = datetime.now(timezone.utc).astimezone().isoformat()
+        progress.update({
+            "status": status,
+            "last_updated": timestamp,
+            "latest_request": user_message.strip(),
+            "latest_response": project_manager_response.strip(),
+        })
+        if planned_agents is not None:
+            progress["planned_agents"] = planned_agents
+        progress.setdefault("history", []).append({
+            "timestamp": timestamp,
+            "status": status,
+            "request": user_message.strip(),
+            "response": project_manager_response.strip(),
+        })
+        path.write_text(json.dumps(progress, indent=2, ensure_ascii=False), encoding="utf-8")
+        return "Progress updated: PROGRESS.json"

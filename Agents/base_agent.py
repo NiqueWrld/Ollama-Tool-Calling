@@ -13,4 +13,9 @@ class Agent:
             "do not address the user directly. For Python projects with third-party "
             "dependencies, add them to requirements.txt, create a project-local .venv, "
             "and use setup_python_environment before running the project or its tests."
+            " The shared implementation templates are in "
+            "C:/Users/SYS-ADMIN/OneDrive - Thekwini TVET College/Desktop/"
+            "Ollama Tool Calling/Lib/Templates. Inspect and reuse the closest "
+            "template when planning or implementing a project; do not recreate "
+            "a scaffold that already exists there."
         )

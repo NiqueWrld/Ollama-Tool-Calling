@@ -1,8 +1,13 @@
 
 class AIEngine:
 
+    TEMPLATE_LIBRARY = (
+        "C:/Users/SYS-ADMIN/OneDrive - Thekwini TVET College/Desktop/"
+        "Ollama Tool Calling/Lib/Templates"
+    )
+
     # Select AI provider: "ollama" or "gemini"
-    PROVIDER = "gemini"
+    PROVIDER = "ollama"
 
     # Agent model assignments
     AGENT_MODELS = {
@@ -111,6 +116,9 @@ class AIEngine:
             from Agents.qa_engineer_agent import QAEngineerAgent
             agent = QAEngineerAgent(client)
 
+        if client_name == "developer":
+            from Agents.Development.tools import development_tool_definitions
+            agent.tools = development_tool_definitions()
         self.agents[cache_key] = agent
         return agent
 
@@ -165,11 +173,16 @@ class AIEngine:
         reports = []
         for agent_name, stage_name, objective in stages:
             agent = self.get_agent(agent_name)
+            callback = getattr(self, "activity_callback", None)
+            if callback:
+                callback(stage_name, "started", objective)
             print(f"\n[{stage_name}] working...", flush=True)
             prompt = (
                 f"Client request:\n{user_message}\n\n"
                 f"Current project information and prior team findings:\n"
                 f"{previous_findings}\n\n"
+                f"Shared implementation templates are available at: {self.TEMPLATE_LIBRARY}\n"
+                "Use the closest matching template when recommending or implementing the solution.\n\n"
                 f"Your task: {objective}\n"
                 "Give concise findings for the Project Manager. Distinguish "
                 "facts from assumptions and do not claim work has been implemented."
@@ -183,6 +196,8 @@ class AIEngine:
             if "connection error:" in report.lower():
                 raise RuntimeError(f"{stage_name} failed: {report}")
             reports.append(f"## {stage_name}\n{report.strip()}")
+            if callback:
+                callback(stage_name, "completed", "Specialist findings returned to the Project Manager.")
             previous_findings += f"\n\n{reports[-1]}"
 
         return (
@@ -197,6 +212,9 @@ class AIEngine:
         if agent_name == "documentation":
             from Agents.Documentation import DocumentationAgent
             return DocumentationAgent.tool_definitions()
+        if agent_name == "developer":
+            from Agents.Development.tools import development_tool_definitions
+            return development_tool_definitions()
         return []
 
     def get_models(self):
