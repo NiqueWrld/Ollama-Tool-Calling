@@ -53,6 +53,48 @@ def update_conversation(index, assistant_response, messages):
         return
 
 
+LIVE_ACTIVITY = {"running": False, "agents": {}}
+
+
+def reset_live_activity():
+    LIVE_ACTIVITY["running"] = True
+    LIVE_ACTIVITY["agents"] = {}
+
+
+def update_live_activity(agent_name, status, detail=""):
+    # Tool events arrive as "<Agent> tool: <tool name>"; show them on the agent's row.
+    agent, sep, tool = agent_name.partition(" tool: ")
+    if sep:
+        if status == "started":
+            LIVE_ACTIVITY["agents"][agent] = {"status": "working", "detail": f"using {tool}"}
+        return
+    LIVE_ACTIVITY["agents"][agent] = {
+        "status": "working" if status == "started" else "done",
+        "detail": "",
+    }
+
+
+@app.get("/api/conversation")
+def load_conversation():
+    """Return the latest completed conversation for a project so the page can restore it."""
+    name = request.args.get("project", "").strip()
+    if not CONVERSATION_FILE.exists() or not name:
+        return jsonify(messages=[], timestamp=None)
+    try:
+        conversations = json.loads(CONVERSATION_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return jsonify(messages=[], timestamp=None)
+    for entry in reversed(conversations if isinstance(conversations, list) else []):
+        if entry.get("project") == name and entry.get("project_manager"):
+            return jsonify(messages=entry.get("messages", []), timestamp=entry.get("timestamp"))
+    return jsonify(messages=[], timestamp=None)
+
+
+@app.get("/api/activity")
+def live_activity():
+    return jsonify(LIVE_ACTIVITY)
+
+
 def record_agent_activity(index, agent_name, status, detail=""):
     if not CONVERSATION_FILE.exists():
         return
@@ -197,7 +239,8 @@ def index():
         "Requirements Agent / Business Analyst", "Product Owner", "System Architect",
         "Frontend Developer", "Backend Developer", "Database Engineer", "QA Engineer",
     ]
-    return render_template("index.html", projects=projects, configuration=ai.get_configuration(), team_agents=team_agents)
+    on_call_agents = [label for label, _ in ai.OPTIONAL_STAGES.values()]
+    return render_template("index.html", projects=projects, configuration=ai.get_configuration(), team_agents=team_agents, on_call_agents=on_call_agents)
 
 
 @app.post("/api/projects")
@@ -238,10 +281,17 @@ def chat():
     messages = data.get("messages") or [{"role": "system", "content": f"{project_manager.system_instruction()}\n\nSelected project: {name}."}]
     messages.append({"role": "user", "content": user_message})
     conversation_index = save_conversation(name, user_message, None, messages)
-    ai.activity_callback = lambda agent, status, detail="": record_agent_activity(
-        conversation_index, agent, status, detail
-    )
-    context = ai.prepare_team_context(user_message, project)
+    reset_live_activity()
+
+    def on_activity(agent, status, detail=""):
+        update_live_activity(agent, status, detail)
+        record_agent_activity(conversation_index, agent, status, detail)
+
+    ai.activity_callback = on_activity
+    try:
+        context = ai.prepare_team_context(user_message, project)
+    finally:
+        LIVE_ACTIVITY["running"] = False
     if context:
         messages.append({"role": "system", "content": context})
     response, error = project_response(messages, project)

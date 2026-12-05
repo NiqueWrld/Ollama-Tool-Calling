@@ -1,9 +1,7 @@
 import subprocess
 import venv
-from pathlib import Path
 
-
-TEMPLATE_LIBRARY = Path(__file__).resolve().parents[2] / "Lib" / "Templates"
+from Agents.Shared.Tools.project_tools import TEMPLATE_LIBRARY, project_root, safe_path
 
 
 def bootstrap_project(root, request):
@@ -68,49 +66,11 @@ def setup_project_environment(root):
     return "; ".join(results) if results else "No dependency setup was required."
 
 
-def project_root(path):
-    root = Path(path).resolve()
-    if not root.exists():
-        root.mkdir(parents=True)
-    return root
-
-
-def safe_path(root, relative):
-    target = (project_root(root) / relative).resolve()
-    if target != project_root(root) and project_root(root) not in target.parents:
-        raise ValueError("Path must stay inside the selected project.")
-    return target
-
-
 def development_tool_definitions():
-    return [
-        {"type": "function", "function": {"name": "list_project_files", "description": "List files in the selected project.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": []}}},
-        {"type": "function", "function": {"name": "read_project_file", "description": "Read a text file from the selected project.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}}, "required": ["path"]}}},
-        {"type": "function", "function": {"name": "write_project_file", "description": "Create or replace a text file in the selected project.", "parameters": {"type": "object", "properties": {"path": {"type": "string"}, "content": {"type": "string"}}, "required": ["path", "content"]}}},
-        {"type": "function", "function": {"name": "list_templates", "description": "List reusable templates in Lib/Templates.", "parameters": {"type": "object", "properties": {}, "required": []}}},
-        {"type": "function", "function": {"name": "run_project_command", "description": "Run a development command in the selected project.", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}, "required": ["command"]}}},
-    ]
+    from Agents.Shared.Tools import READ_TOOLS, RUN_TOOLS, TEMPLATE_TOOLS, WRITE_TOOLS, tool_definitions
+    return tool_definitions(READ_TOOLS + TEMPLATE_TOOLS + WRITE_TOOLS + RUN_TOOLS)
 
 
 def execute_development_tool(root, name, arguments):
-    arguments = arguments or {}
-    if name == "list_project_files":
-        folder = safe_path(root, arguments.get("path", "."))
-        return "\n".join(str(p.relative_to(project_root(root))) for p in folder.rglob("*") if p.is_file())
-    if name == "read_project_file":
-        return safe_path(root, arguments["path"]).read_text(encoding="utf-8")
-    if name == "write_project_file":
-        target = safe_path(root, arguments["path"])
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(arguments["content"], encoding="utf-8")
-        return f"Written: {target.relative_to(project_root(root))}"
-    if name == "list_templates":
-        return "\n".join(str(p.relative_to(TEMPLATE_LIBRARY)) for p in TEMPLATE_LIBRARY.rglob("*") if p.is_file())
-    if name == "run_project_command":
-        command = arguments["command"].strip()
-        allowed = ("npm ", "npm", "pnpm ", "pnpm", "yarn ", "yarn", "python ", "python", "pytest", "pip ", "pip")
-        if not command.startswith(allowed):
-            return "Command blocked. Allowed commands begin with npm, pnpm, yarn, python, pytest, or pip."
-        result = subprocess.run(command, cwd=project_root(root), shell=True, capture_output=True, text=True, timeout=120)
-        return f"Exit code: {result.returncode}\n{result.stdout}\n{result.stderr}"[:12000]
-    return f"Unknown development tool: {name}"
+    from Agents.Shared.Tools import execute_tool
+    return execute_tool(root, name, arguments)

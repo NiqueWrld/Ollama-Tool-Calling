@@ -1,1 +1,80 @@
-document.addEventListener('DOMContentLoaded',()=>{const l=document.querySelector('aside ul'),f=document.querySelector('form'),m=document.querySelector('#messages');if(!l||!f||!m)return;const a=[...l.querySelectorAll('li')];a.forEach(x=>{let s=document.createElement('span');s.className='agent-status ml-1 text-xs text-slate-500';s.textContent='waiting';x.append(s)});let t,n=0;f.addEventListener('submit',()=>{clearInterval(t);n=0;t=setInterval(()=>{if(n)a[n-1].querySelector('.agent-status').textContent='completed';if(n<a.length){a[n].classList.add('text-cyan-300');a[n].querySelector('.agent-status').textContent='working...';n++}},900)},true);new MutationObserver(()=>{if(m.children.length>1){clearInterval(t);a.forEach(x=>x.querySelector('.agent-status').textContent='completed')}}).observe(m,{childList:true})});
+// Live agent status in the sidebar, read from /api/activity while a request runs.
+document.addEventListener('DOMContentLoaded', () => {
+  const form = document.querySelector('form');
+  const messages = document.querySelector('#messages');
+  const rows = [...document.querySelectorAll('aside li[data-agent]')];
+  if (!form || !messages || !rows.length) return;
+
+  const STYLES = {
+    idle: 'text-slate-500',
+    queued: 'text-slate-500',
+    working: 'text-amber-300',
+    done: 'text-emerald-300',
+    skipped: 'text-slate-600',
+  };
+
+  rows.forEach(row => {
+    const badge = document.createElement('span');
+    badge.className = 'agent-status ml-1 text-xs';
+    row.append(badge);
+  });
+
+  function show(row, state, text) {
+    const badge = row.querySelector('.agent-status');
+    badge.className = 'agent-status ml-1 text-xs ' + STYLES[state];
+    badge.textContent = text;
+    row.classList.toggle('text-cyan-300', state === 'working');
+  }
+
+  function resetAll(state) {
+    rows.forEach(row => {
+      if (state === 'idle') show(row, 'idle', row.hasAttribute('data-on-call') ? 'on call' : 'waiting');
+      else show(row, 'queued', row.hasAttribute('data-on-call') ? 'on call' : 'queued');
+    });
+  }
+
+  function apply(data, finished) {
+    const agents = data.agents || {};
+    rows.forEach(row => {
+      const info = agents[row.dataset.agent];
+      if (info) {
+        show(row, info.status, info.status === 'working' ? (info.detail || 'working...') : 'done');
+      } else if (finished) {
+        show(row, 'skipped', 'not needed');
+      }
+    });
+  }
+
+  let timer = null;
+  async function poll(finished = false) {
+    try {
+      const response = await fetch('/api/activity', { cache: 'no-store' });
+      if (response.ok) apply(await response.json(), finished);
+    } catch (error) {
+      // Ignore polling errors; the next poll will retry.
+    }
+  }
+
+  function stop() {
+    if (!timer) return;
+    clearInterval(timer);
+    timer = null;
+    poll(true);
+  }
+
+  resetAll('idle');
+
+  form.addEventListener('submit', () => {
+    resetAll('queued');
+    clearInterval(timer);
+    timer = setInterval(poll, 700);
+  }, true);
+
+  // A new reply bubble from the Project Manager means the request has finished.
+  new MutationObserver(records => {
+    const replied = records.some(r => [...r.addedNodes].some(
+      node => node.nodeType === 1 && !node.className.includes('ml-auto')
+    ));
+    if (replied) stop();
+  }).observe(messages, { childList: true });
+});

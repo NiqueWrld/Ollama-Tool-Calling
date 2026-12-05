@@ -1,23 +1,23 @@
-from .automation_tester_agent import AutomationTesterAgent
-from .Development.Backend.app import BackendDeveloperAgent
+from .Quality.AutomationTester import AutomationTesterAgent
+from .Development.Backend import BackendDeveloperAgent
 from .base_agent import Agent
-from .business_analyst_agent import BusinessAnalystAgent
-from .code_reviewer_agent import CodeReviewerAgent
-from .Development.Database.app import DatabaseEngineerAgent
-from .devops_engineer_agent import DevOpsEngineerAgent
+from .Analysis.BusinessAnalyst import BusinessAnalystAgent
+from .Quality.CodeReviewer import CodeReviewerAgent
+from .Development.Database import DatabaseEngineerAgent
+from .Operations.DevOpsEngineer import DevOpsEngineerAgent
 from .Documentation import DocumentationAgent
-from .Development.Frontend.app import FrontendDeveloperAgent
-from .maintenance_agent import MaintenanceAgent
-from .mobile_developer_agent import MobileDeveloperAgent
-from .product_owner_agent import ProductOwnerAgent
+from .Development.Frontend import FrontendDeveloperAgent
+from .Operations.Maintenance import MaintenanceAgent
+from .Development.Mobile import MobileDeveloperAgent
+from .Management.ProductOwner import ProductOwnerAgent
 from .Management.ProjectManager import ProjectManager
-from .qa_engineer_agent import QAEngineerAgent
-from .research_agent import ResearchAgent
+from .Quality.QAEngineer import QAEngineerAgent
+from .Analysis.Research import ResearchAgent
 from .roles import AGENT_ROLES, SPECIALIST_ROLES, AgentRole
 from .Management.ScrumMaster import ScrumMasterAgent
-from .security_engineer_agent import SecurityEngineerAgent
-from .system_architect_agent import SystemArchitectAgent
-from .ui_ux_designer_agent import UIUXDesignerAgent
+from .Security.SecurityEngineer import SecurityEngineerAgent
+from .Architecture.SystemArchitect import SystemArchitectAgent
+from .Design.UIUXDesigner import UIUXDesignerAgent
 
 __all__ = [
     "Agent",

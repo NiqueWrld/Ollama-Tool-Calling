@@ -1,11 +1,20 @@
+from .Shared.Tools import READ_TOOLS
+from .skills import skills_prompt
+
+
 class Agent:
     name = "Agent"
     responsibility = "Handles an assigned project task."
+    # Names of shared tools (Agents/Shared/Tools) this agent may call.
+    tool_names = READ_TOOLS
 
     def __init__(self, client):
         self.client = client
 
     def system_instruction(self):
+        return self.base_instruction() + skills_prompt(self.name)
+
+    def base_instruction(self):
         return (
             f"You are the {self.name}, a specialist supporting the Project Manager. "
             f"{self.responsibility} Complete the assigned task and use the provided "
