@@ -87,18 +87,45 @@ def read_template_file(root, path):
     return target.read_text(encoding="utf-8")[:MAX_OUTPUT]
 
 
+def project_python(root, create=False):
+    """Path to the project's own .venv Python, creating the venv if asked."""
+    import os
+    import venv
+    environment = project_root(root) / ".venv"
+    python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    if not python.exists() and create:
+        venv.EnvBuilder(with_pip=True).create(environment)
+    return python if python.exists() else None
+
+
+VENV_PYTHON = re.compile(r"^(\.[\\/])?\.venv[\\/](Scripts|bin)[\\/]python(\.exe)?$", re.IGNORECASE)
+
+
 def run_project_command(root, command):
     command = command.strip()
-    if command.split(" ", 1)[0] not in ALLOWED_COMMANDS:
-        return "Command blocked. Allowed commands start with: " + ", ".join(ALLOWED_COMMANDS)
     if SHELL_CHARS.search(command):
         return "Command blocked: chaining, redirection and variables are not allowed. Run one command at a time."
+    first, _, rest = command.partition(" ")
+    if VENV_PYTHON.match(first):
+        first = "python"
+    if first not in ALLOWED_COMMANDS:
+        return "Command blocked. Allowed commands start with: " + ", ".join(ALLOWED_COMMANDS)
+    # Python commands always run in the project's own .venv (created on first use),
+    # never in the environment the app itself runs in.
+    note = ""
+    if first in ("python", "pip", "pytest"):
+        if rest.strip().startswith("-m venv"):
+            return "The project .venv is created automatically; just run python/pip/pytest."
+        python = project_python(root, create=True)
+        module = {"pip": "-m pip ", "pytest": "-m pytest "}.get(first, "")
+        command = f'"{python}" {module}{rest}'.strip()
+        note = "(ran in project .venv)\n"
     try:
         result = subprocess.run(command, cwd=project_root(root), shell=True,
-                                capture_output=True, text=True, timeout=180)
+                                capture_output=True, text=True, timeout=300)
     except subprocess.TimeoutExpired:
-        return "Command timed out after 180 seconds."
-    return f"Exit code: {result.returncode}\n{result.stdout}\n{result.stderr}"[:MAX_OUTPUT]
+        return "Command timed out after 300 seconds."
+    return f"Exit code: {result.returncode}\n{note}{result.stdout}\n{result.stderr}"[:MAX_OUTPUT]
 
 
 def run_project_tests(root):

@@ -35,7 +35,9 @@ def run_project_tests(root):
     """Run the project's standard test command after development work."""
     root = project_root(root)
     if (root / "pytest.ini").exists() or list(root.rglob("test_*.py")) or (root / "tests").exists():
-        command = ["python", "-m", "pytest", "-q"]
+        from Agents.Shared.Tools.project_tools import project_python
+        python = project_python(root)
+        command = [str(python) if python else "python", "-m", "pytest", "-q"]
     elif (root / "package.json").exists():
         command = ["npm", "test", "--", "--run"]
     else:
