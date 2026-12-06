@@ -87,6 +87,39 @@ def read_template_file(root, path):
     return target.read_text(encoding="utf-8")[:MAX_OUTPUT]
 
 
+def copy_template(root, template, overwrite="false"):
+    """Copy a whole template (e.g. 'React-TS') into the project in one step."""
+    import shutil
+    source = (TEMPLATE_LIBRARY / template).resolve()
+    if TEMPLATE_LIBRARY.resolve() not in source.parents or not source.is_dir():
+        names = sorted(p.name for p in TEMPLATE_LIBRARY.iterdir() if p.is_dir())
+        return f"Error: unknown template '{template}'. Available: {', '.join(names)}"
+    base = project_root(root)
+    replace = str(overwrite).lower() in ("true", "yes", "1")
+    copied, kept = [], []
+    for file in _project_files(source):
+        relative = file.relative_to(source)
+        if str(relative) == "TEMPLATE_GUIDE.md":
+            continue
+        target = base / relative
+        if target.exists() and not replace:
+            kept.append(str(relative))
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(file, target)
+        copied.append(str(relative))
+    result = f"Copied {len(copied)} files from {template}:\n" + "\n".join(copied)
+    if kept:
+        result += f"\nKept existing (not overwritten): {', '.join(kept)}"
+    # Remember the template, so later agents get its guide automatically.
+    (base / ".template").write_text(source.name, encoding="utf-8")
+    guide = source / "TEMPLATE_GUIDE.md"
+    if guide.exists():
+        result += ("\n\nTemplate guide (follow it):\n"
+                   + guide.read_text(encoding="utf-8"))
+    return result[:MAX_OUTPUT * 2]
+
+
 def project_python(root, create=False):
     """Path to the project's own .venv Python, creating the venv if asked."""
     import os
@@ -163,6 +196,12 @@ TOOLS = {
         "write_project_file", "Create or replace a text file in the selected project.",
         {"path": "File path relative to the project", "content": "Full file content"},
         ["path", "content"])),
+    "copy_template": (copy_template, _definition(
+        "copy_template", "Copy a whole template from Lib/Templates (e.g. 'React-TS') into the "
+        "project in one call. Use this to start a project instead of writing scaffold files one by one; "
+        "existing files are kept unless overwrite is 'true'.",
+        {"template": "Template folder name, e.g. 'React-TS'", "overwrite": "'true' to replace existing files"},
+        ["template"])),
     "run_project_command": (run_project_command, _definition(
         "run_project_command", "Run one npm/pnpm/yarn/npx/python/pytest/pip/node command in the project.",
         {"command": "The command, e.g. 'pytest -q' or 'npm run build'"}, ["command"])),
@@ -173,7 +212,7 @@ TOOLS = {
 # Shared tool sets agents combine in their tool_names.
 READ_TOOLS = ("list_project_files", "read_project_file", "search_project_files")
 TEMPLATE_TOOLS = ("list_templates", "read_template_file")
-WRITE_TOOLS = ("write_project_file",)
+WRITE_TOOLS = ("write_project_file", "copy_template")
 RUN_TOOLS = ("run_project_command", "run_project_tests")
 
 

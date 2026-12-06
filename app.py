@@ -4,7 +4,6 @@ from datetime import datetime
 from flask import Flask, jsonify, render_template, request
 from pathlib import Path
 from Core.AIEngine import AIEngine
-from Agents.Development.tools import bootstrap_project, run_project_tests, setup_project_environment
 
 app = Flask(__name__)
 ai = AIEngine()
@@ -88,6 +87,53 @@ def load_conversation():
         if entry.get("project") == name and entry.get("project_manager"):
             return jsonify(messages=entry.get("messages", []), timestamp=entry.get("timestamp"))
     return jsonify(messages=[], timestamp=None)
+
+
+# ---- preview: a live page for web apps, a command box for programs ---------
+from Core import Preview
+
+
+def preview_project(data):
+    name = (data.get("project") or "").strip()
+    project = (PROJECTS_DIR / name).resolve()
+    if not name or project.parent != PROJECTS_DIR.resolve() or not project.is_dir():
+        return name, None
+    return name, project
+
+
+@app.get("/api/preview")
+def preview_info():
+    name, project = preview_project(request.args)
+    if not project:
+        return jsonify(error="Unknown project."), 400
+    return jsonify(Preview.detect(project))
+
+
+@app.post("/api/preview")
+def start_preview():
+    name, project = preview_project(request.get_json(silent=True) or {})
+    if not project:
+        return jsonify(error="Unknown project."), 400
+    url, error = Preview.start_web(name, project)
+    if error:
+        return jsonify(error=error), 400
+    return jsonify(url=url)
+
+
+@app.post("/api/preview/run")
+def run_preview_command():
+    data = request.get_json(silent=True) or {}
+    name, project = preview_project(data)
+    if not project:
+        return jsonify(error="Unknown project."), 400
+    result = Preview.run_command(project, data.get("arguments", ""), data.get("stdin", ""))
+    return jsonify(result), (400 if "error" in result else 200)
+
+
+@app.delete("/api/preview")
+def end_preview():
+    Preview.stop()
+    return jsonify(status="stopped")
 
 
 @app.get("/api/activity")
@@ -238,6 +284,7 @@ def index():
     team_agents = [
         "Requirements Agent / Business Analyst", "Product Owner", "System Architect",
         "Frontend Developer", "Backend Developer", "Database Engineer", "QA Engineer",
+        "Documentation Agent",
     ]
     on_call_agents = [label for label, _ in ai.OPTIONAL_STAGES.values()]
     return render_template("index.html", projects=projects, configuration=ai.get_configuration(), team_agents=team_agents, on_call_agents=on_call_agents)
@@ -254,6 +301,11 @@ def create_project():
         project.mkdir(parents=True)
     except FileExistsError:
         return jsonify(error="That project already exists."), 409
+    # Every project is its own git repository, starting with the blank documents.
+    from Agents.Shared.Tools import ensure_repo, git_commit
+    ai.get_agent("documentation", project).tools.ensure_documents()
+    ensure_repo(project)
+    git_commit(project, "Create project with starter documents")
     return jsonify(name=name), 201
 
 
@@ -270,14 +322,6 @@ def chat():
     project_manager = ai.get_agent("project_manager")
     documentation = ai.get_agent("documentation", project)
     documentation.tools.ensure_documents()
-    starter_result = None
-    setup_result = None
-    test_result = None
-    if any(word in user_message.lower() for word in ("start", "build", "implement", "create")):
-        project_context = user_message + " " + documentation.tools.read_document("PROJECT_BRIEF.md")
-        starter_result = bootstrap_project(project, project_context)
-        setup_result = setup_project_environment(project)
-        test_result = run_project_tests(project)
     messages = data.get("messages") or [{"role": "system", "content": f"{project_manager.system_instruction()}\n\nSelected project: {name}."}]
     messages.append({"role": "user", "content": user_message})
     conversation_index = save_conversation(name, user_message, None, messages)
@@ -297,13 +341,7 @@ def chat():
     response, error = project_response(messages, project)
     if error:
         return jsonify(error=error), 502
-        if starter_result:
-            response = f"{response}\n\nDevelopment update: {starter_result}"
-        if setup_result:
-            response = f"{response}\n\nEnvironment setup: {setup_result}"
-        if test_result:
-            response = f"{response}\n\nAutomatic test result:\n{test_result}"
-        documentation.record_meeting_minutes(user_message, response)
+    documentation.record_meeting_minutes(user_message, response)
     documentation.tools.update_progress(
         user_message,
         response,
@@ -512,4 +550,11 @@ def main():
 
 
 if __name__ == "__main__":
-    app.run(debug=True, host="127.0.0.1", port=5000)
+    # Agents write .py files into Projects/; don't let the reloader restart the
+    # server (and drop the running request) when they do.
+    app.run(
+        debug=True,
+        host="127.0.0.1",
+        port=5000,
+        exclude_patterns=[str(PROJECTS_DIR / "*")],
+    )

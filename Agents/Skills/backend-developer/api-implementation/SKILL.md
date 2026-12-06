@@ -9,3 +9,4 @@ description: Building or changing server code, APIs, or business logic.
 5. Keep functions small; separate routes, business logic, and data access.
 6. Add or update tests for every endpoint you touch (success case + at least one failure case), then run them.
 7. List new dependencies in requirements.txt (or package.json) with versions.
+8. Before reporting done, run the program the way the client will (e.g. the command in your README) and confirm the output is correct.

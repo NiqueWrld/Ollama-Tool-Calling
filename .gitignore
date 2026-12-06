@@ -5,3 +5,4 @@ __pycache__/
 .env
 Test Folder/
 Projects/
+.preview.pid

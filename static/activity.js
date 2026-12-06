@@ -64,6 +64,27 @@ document.addEventListener('DOMContentLoaded', () => {
 
   resetAll('idle');
 
+  // Also follow runs started elsewhere (another tab, or the API): check every 2 s,
+  // and switch to fast polling while the server says a run is going.
+  let wasRunning = false;
+  setInterval(async () => {
+    if (timer) return;
+    try {
+      const response = await fetch('/api/activity', { cache: 'no-store' });
+      if (!response.ok) return;
+      const data = await response.json();
+      if (data.running) {
+        if (!wasRunning) resetAll('queued');
+        apply(data, false);
+      } else if (wasRunning) {
+        apply(data, true);
+      }
+      wasRunning = !!data.running;
+    } catch (error) {
+      // Ignore; retry on the next tick.
+    }
+  }, 2000);
+
   form.addEventListener('submit', () => {
     resetAll('queued');
     clearInterval(timer);
